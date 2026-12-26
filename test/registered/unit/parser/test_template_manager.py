@@ -993,7 +993,9 @@ class TestResolveAutoParsers(CustomTestCase):
                 self.assertIsNone(_declared(args, "reasoning_parser"))
                 self.assertIsNone(_declared(args, "tool_call_parser"))
 
-    def test_dict_chat_template_resolves_before_python_template_check(self):
+    def test_dict_chat_template_named_entry_selects_python_template(self):
+        """A named GLM-5.3 entry takes its parsers from the Python template that
+        renders it, exactly as the same template does when it is a plain string."""
         args = self._make_server_args(
             reasoning_parser="auto",
             tool_call_parser="auto",
@@ -1003,21 +1005,18 @@ class TestResolveAutoParsers(CustomTestCase):
             [],
             chat_template={
                 "default": "Hello {{ user }}",
-                "tool_use": self.qwen3_template,
+                "tool_use": "[gMASK]<sop>Reasoning Effort: <tool_call><arg_key><arg_value>",
             },
         )
-        check = Mock(return_value=None)
+        config = SimpleNamespace(architectures=["GlmMoeDsaForCausalLM"])
 
-        with (
-            _patch_hf_transformers(Mock(return_value=tokenizer)),
-            patch(
-                "sglang.srt.parser.template_detection._checkpoint_python_chat_template",
-                check,
-            ),
+        with _patch_hf_transformers(
+            Mock(return_value=tokenizer), Mock(return_value=config)
         ):
             resolve_auto_parsers(args)
 
-        check.assert_called_once_with(args, self.qwen3_template)
+        self.assertEqual(_declared(args, "reasoning_parser"), "glm45")
+        self.assertEqual(_declared(args, "tool_call_parser"), "glm47")
 
     def test_existing_detection_takes_precedence_over_response_template(self):
         args = self._make_server_args(
